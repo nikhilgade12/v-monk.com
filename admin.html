@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AttemptPro · Admin</title>
+<link rel="stylesheet" href="styles.css">
+<meta name="robots" content="noindex">
+</head>
+<body>
+<div class="app"><header class="hdr"><div class="brand">AttemptPro admin<small>Verify UPI payments and unlock accounts</small></div><a class="linkbtn" href="./">Back to app</a></header>
+<main class="wrap" id="main"><div class="load">Loading…</div></main></div>
+<div class="modal" id="modal" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="mt"><h3 id="mt"></h3><div class="in" id="mb"></div><div class="foot" id="mf"></div></div></div>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="api.js"></script>
+<script>
+(function () {
+  const api = window.AP_API, main = document.getElementById('main');
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const when = (t) => t ? new Date(t).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  let tab = 'pending';
+  async function draw() {
+    let stats, rows;
+    try { [stats, rows] = await Promise.all([api.adminStats(), api.adminRequests(tab)]); }
+    catch (e) {
+      main.innerHTML = e.code === 'NOT_ADMIN' ? '<h1>Not an admin</h1><p>This number is not on the admin list.</p>' :
+        `<h1>Please log in first</h1><p>Log in on the <a href="./">main app</a> with an admin number, then come back here.</p>`;
+      return;
+    }
+    main.innerHTML = `<h1>Payments</h1>
+    <div class="stats" style="margin:10px 0 16px"><div><b>${stats.users}</b>students</div><div><b>${stats.paid}</b>paid</div><div><b>${stats.pending}</b>pending</div><div><b>₹${stats.revenue}</b>verified</div><div><b>${stats.attempts}</b>tests taken</div></div>
+    <div class="filters">${['pending', 'approved', 'rejected', 'all'].map((t) => `<button class="chip${tab === t ? ' on' : ''}" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}<span style="flex:1"></span><button class="btn" id="rf">Refresh</button></div>
+    ${rows.length ? `<div class="scroll"><table class="t"><thead><tr><th>Submitted</th><th>Student</th><th>UPI ref (UTR)</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>${rows.map((r) => `<tr><td>${when(r.at)}</td><td>${esc(r.name || '—')}<br><span class="note">+${esc(r.phone)}</span></td><td><span class="upi">${esc(r.utr)}</span></td><td class="n">₹${r.amount}</td><td>${esc(r.status)}${r.note ? `<br><span class="note">${esc(r.note)}</span>` : ''}</td><td>${r.status === 'pending' ? `<button class="btn blue" data-ok="${esc(r.id)}">Approve</button> <button class="btn" data-no="${esc(r.id)}">Reject</button>` : r.status === 'approved' ? `<button class="linkbtn" data-no="${esc(r.id)}">Revoke</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Nothing here.</p>'}
+    <h2 style="font-size:16px;margin-top:26px">Unlock by phone number</h2><p class="note">For payments received outside the app. The student must have logged in once.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><div class="phone" style="max-width:260px"><span>+91</span><input id="gp" inputmode="numeric" maxlength="10"></div><button class="btn blue" id="gr">Unlock CET</button></div><div class="err" id="ge"></div>
+    <p class="note" style="margin-top:20px">Before approving, find the UTR in your bank/UPI statement and check the amount is ₹199.</p>`;
+    main.querySelectorAll('[data-t]').forEach((b) => b.onclick = () => { tab = b.dataset.t; draw(); });
+    document.getElementById('rf').onclick = draw;
+    main.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { b.disabled = true; await api.adminReview(b.dataset.ok, true); draw(); });
+    main.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const note = prompt('Reason shown to the student (optional):', 'Payment not found in our statement'); if (note === null) return; await api.adminReview(b.dataset.no, false, note); draw(); });
+    const gp = document.getElementById('gp'), ge = document.getElementById('ge');
+    document.getElementById('gr').onclick = async () => {
+      if (!/^[46-9]\d{9}$/.test(gp.value)) { ge.textContent = 'Enter a 10-digit mobile number.'; return; }
+      try { await api.adminGrant(gp.value, 'tg-lawcet-3y'); ge.textContent = ''; gp.value = ''; alert('Unlocked.'); draw(); }
+      catch (e) { ge.textContent = e.code === 'NO_SUCH_USER' ? 'No student with this number yet. Ask them to log in once.' : 'Could not unlock.'; }
+    };
+  }
+  draw();
+})();
+</script>
+</body>
+</html>
